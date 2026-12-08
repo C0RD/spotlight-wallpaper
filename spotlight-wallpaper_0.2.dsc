@@ -2,7 +2,7 @@ Format: 3.0 (native)
 Source: spotlight-wallpaper
 Binary: spotlight-wallpaper
 Architecture: all
-Version: 0.1
+Version: 0.2
 Maintainer: Cord Beermann <cord@Wunder-Nett.org>
 Homepage: https://github.com/C0RD/spotlight-wallpaper
 Standards-Version: 4.7.3
@@ -10,8 +10,8 @@ Build-Depends: debhelper-compat (= 14), dh-sequence-single-binary
 Package-List:
  spotlight-wallpaper deb utils optional arch=all
 Checksums-Sha1:
- c49eb8fe12309ec850beca69d4e9e26e66e1a9e1 12392 spotlight-wallpaper_0.1.tar.xz
+ d25f370d5a06f55a03f7d375bd40ac2d405a951b 14664 spotlight-wallpaper_0.2.tar.xz
 Checksums-Sha256:
- 035c1c25acae72c10f399f992ebbba0aeb90a1ef0bfcbdcf84a5b2efe11947d0 12392 spotlight-wallpaper_0.1.tar.xz
+ 711684d8176c7ffee2bbec2485a448b58da703f4b8fe162c4b2d66c744028c7f 14664 spotlight-wallpaper_0.2.tar.xz
 Files:
- bf8bb18bdc429a72d45d31cce1c437f9 12392 spotlight-wallpaper_0.1.tar.xz
+ 3ad6290eb3416e2b6caeffb3a3b105c1 14664 spotlight-wallpaper_0.2.tar.xz

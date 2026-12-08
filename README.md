@@ -15,9 +15,15 @@ new image. No re-selection needed after the one-time setup.
   random image into the slot.
 - **Custom wallpapers**: `wallpaper set <file|url>` applies your own image
   (pinned against rotation until `wallpaper unpin`).
-- **Scheduling**: `wallpaper cron install` manages two user-crontab
-  entries (hourly rotation, daily fetch) with a marker, idempotent,
-  legacy-line aware.
+- **Scheduling**: two alternative backends for the same two jobs
+  (hourly rotation, daily fetch):
+  - `wallpaper cron install` — managed user-crontab entries (marker,
+    idempotent, legacy-line aware). No catch-up: a run missed while the
+    machine is off is skipped.
+  - `wallpaper timer install` — systemd **user timers** with
+    `Persistent=true`: a run missed while the machine is off fires once
+    at the next boot (after the user systemd manager is up).
+  Run only one of them; the status commands warn when both are active.
 
 ## Install
 
@@ -56,6 +62,8 @@ wallpaper unpin          # resume rotation
 wallpaper status         # config, Teams paths, slot, pin, collection, cron
 wallpaper cron install   # hourly next + daily 09:00 fetch (user crontab)
 wallpaper cron remove
+wallpaper timer install  # alternative scheduler: systemd user timers
+wallpaper timer status   #        (Persistent=true catch-up after downtime)
 ```
 
 ## Configuration
@@ -76,17 +84,19 @@ overridable via an environment variable:
 | `thumb_height`    | `158`                                               | `SWP_THUMB_H`         |
 
 State lives in `~/.local/state/spotlight-wallpaper/` (current wallpaper,
-pin, cron log).
+pin, schedule log `wallpaper.log` for both scheduler backends). The timer
+backend additionally installs units under
+`~/.config/systemd/user/` (see `wallpaper timer`).
 
 ## Build
 
 Native Debian package (`3.0 (native)`, one binary, `buildsystem=none`):
 
 ```sh
-cd spotlight-wallpaper-0.1
+cd spotlight-wallpaper-<version>   # the current version tree
 dpkg-buildpackage -us -uc
-# artifacts (spotlight-wallpaper_0.1_all.deb, .dsc, .changes, source
-# tarball) are written to the repository root
+# artifacts (spotlight-wallpaper_<version>_all.deb, .dsc, .changes,
+# source tarball) are written to the repository root
 ```
 
 Layout: `spotlight-wallpaper-<version>/` holds the script, the man page

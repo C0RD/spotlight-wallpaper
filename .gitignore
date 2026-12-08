@@ -1,7 +1,9 @@
 # debhelper build residue (per-version dir; built artifacts at the repo
 # root are committed on purpose, house style)
-spotlight-wallpaper-0.1/debian/.debhelper/
-spotlight-wallpaper-0.1/debian/debhelper-build-stamp
-spotlight-wallpaper-0.1/debian/files
-spotlight-wallpaper-0.1/debian/substvars
-spotlight-wallpaper-0.1/debian/spotlight-wallpaper/
+spotlight-wallpaper-*/debian/.debhelper/
+spotlight-wallpaper-*/debian/debhelper-build-stamp
+spotlight-wallpaper-*/debian/files
+spotlight-wallpaper-*/debian/substvars
+spotlight-wallpaper-*/debian/spotlight-wallpaper.substvars
+spotlight-wallpaper-*/debian/spotlight-wallpaper/
+*.buildinfo

@@ -919,6 +919,7 @@ eval {
 if ($@) {
     my $err = $@;
     chomp $err;
+    $err =~ s/^wallpaper:\s*//;  # die messages carry their own prefix
     print STDERR "wallpaper: $err\n";
     exit ($err =~ m{^wallpaper: usage|needs|unknown} ? 2 : 1);
 }

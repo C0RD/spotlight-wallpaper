@@ -1,0 +1,50 @@
+Format: 1.8
+Date: Tue, 08 Dec 2026 15:40:00 +0100
+Source: spotlight-wallpaper
+Binary: spotlight-wallpaper
+Architecture: source all
+Version: 0.2
+Distribution: unstable
+Urgency: medium
+Maintainer: Cord Beermann <cord@Wunder-Nett.org>
+Changed-By: Cord Beermann <cord@Wunder-Nett.org>
+Description:
+ spotlight-wallpaper - keep an MS Teams video-call background up to date
+Changes:
+ spotlight-wallpaper (0.2) unstable; urgency=medium
+ .
+   * New "timer" subcommand: systemd user timer backend as an alternative
+     scheduler for the two jobs (fetch daily at 09:00, rotate hourly at
+     :30), both with Persistent=true so a run missed while the machine
+     was off fires once at the next boot. "wallpaper timer
+     install|remove|status"; the two backends are mutually exclusive
+     (status warns when both are active). The timer services wrap the
+     command in /bin/sh -c for the log redirection: systemd >= 263 no
+     longer parses shell redirects in ExecStart (they reach the program
+     as literal arguments).
+   * 60 s per-request timeout on the HTTP user agents (default 180 s
+     stalls the scheduled jobs on blackholed network routes).
+   * Fix: error messages from "wallpaper set" and "wallpaper fetch"
+     were double-prefixed ("wallpaper: wallpaper: ...").
+   * Renamed the shared schedule log to
+     ~/.local/state/spotlight-wallpaper/wallpaper.log (was cron.log);
+     "status" now reports both scheduler backends under a "schedule"
+     section. "wallpaper cron install" regenerates the crontab entries
+     with the new log path (re-run it once after the upgrade).
+   * Fix: the status views lost the trailing newline of the last
+     printed log line (log tails ran into the next line).
+Checksums-Sha1:
+ 82d1e302e30b4fad5f78c6ddbbdcb8bf88af50dd 659 spotlight-wallpaper_0.2.dsc
+ d25f370d5a06f55a03f7d375bd40ac2d405a951b 14664 spotlight-wallpaper_0.2.tar.xz
+ 0f9ed98d6c4c25b5ce7e3ea46ca0b5d08547ae95 16996 spotlight-wallpaper_0.2_all.deb
+ ca7aa272ecc94b8df93e2ce1e39ebf523843aee3 4806 spotlight-wallpaper_0.2_amd64.buildinfo
+Checksums-Sha256:
+ 4efe416b7e39b1c7193f9f55eeba91242dbc456d68a89c93baf5f8c65b376c41 659 spotlight-wallpaper_0.2.dsc
+ 711684d8176c7ffee2bbec2485a448b58da703f4b8fe162c4b2d66c744028c7f 14664 spotlight-wallpaper_0.2.tar.xz
+ de27fc4738a8ecb876547049dff014e442957c8164e8a8267cbf57e2021063e4 16996 spotlight-wallpaper_0.2_all.deb
+ 89b3e846e7255a157aa6b6217744e82b05f5b650e37d1fb8a0e79faed76681fd 4806 spotlight-wallpaper_0.2_amd64.buildinfo
+Files:
+ e38b8c7646595db4675a7c0d8a000e0d 659 utils optional spotlight-wallpaper_0.2.dsc
+ 3ad6290eb3416e2b6caeffb3a3b105c1 14664 utils optional spotlight-wallpaper_0.2.tar.xz
+ f109b5f630485acf98dbaac291a2a37b 16996 utils optional spotlight-wallpaper_0.2_all.deb
+ 5f9f642b29e84cb67f50eebae1cbe245 4806 utils optional spotlight-wallpaper_0.2_amd64.buildinfo
