@@ -138,20 +138,23 @@ Configuration file:
 .BR 'slot\ GUID'
 ). Keys, defaults and environment overrides:
 .PP
-.TS
-tab(;);
-l l l.
-Key;default;environment variable
-windows_root;auto\-detect: /mnt/c, then /media/sf_C_DRIVE;SWP_WINDOWS_ROOT
-windows_user;auto\-detect: the single real profile under <root>/Users;SWP_WINDOWS_USER
-teams_uploads_dir;auto\-detect: <root>/Users/<user>/AppData/Local/Packages/MSTeams_8wekyb3d8bbwe/LocalCache/Microsoft/MSTeams/Backgrounds/Uploads;SWP_TEAMS_UPLOADS_DIR
-background_id;unset (set via\ B slot);SWP_BACKGROUND_ID
-feed_url;https://windows10spotlight.com/feed;SWP_FEED_URL
-collection_dir;~/.local/share/spotlight-wallpaper;SWP_COLLECTION_DIR
-max_collection;100;SWP_MAX_COLLECTION
-thumb_width;280;SWP_THUMB_W
-thumb_height;158;SWP_THUMB_H
-.TE
+Configuration keys (default \- environment variable):
+.PP
+.nf
+windows_root        auto: /mnt/c, then /media/sf_C_DRIVE    SWP_WINDOWS_ROOT
+windows_user        auto: single real profile in <root>/Users
+                                                            SWP_WINDOWS_USER
+teams_uploads_dir   auto: <root>/Users/<user>/AppData/Local/Packages/
+                    MSTeams_8wekyb3d8bbwe/LocalCache/Microsoft/MSTeams/
+                    Backgrounds/Uploads
+                                                            SWP_TEAMS_UPLOADS_DIR
+background_id       unset (set via "wallpaper slot ...")     SWP_BACKGROUND_ID
+feed_url            https://windows10spotlight.com/feed      SWP_FEED_URL
+collection_dir      ~/.local/share/spotlight-wallpaper       SWP_COLLECTION_DIR
+max_collection      100                                      SWP_MAX_COLLECTION
+thumb_width         280                                      SWP_THUMB_W
+thumb_height        158                                      SWP_THUMB_H
+.fi
 .PP
 Priority: environment variable > config file > auto\-detect > default.
 .SH FILES
@@ -196,7 +199,7 @@ Perl with
 and
 .BR HTML::TreeBuilder
 (
-.I libhtml-treebuilder-perl
+.I libhtml-tree-perl
 ).
 .B imagemagick
 (

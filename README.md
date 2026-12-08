@@ -27,7 +27,7 @@ apt install spotlight-wallpaper
 ```
 
 Requires: `perl` + `libwww-perl` + `libxml-simple-perl` +
-`libhtml-treebuilder-perl` (all Debian packages); `imagemagick`
+`libhtml-tree-perl` (all Debian packages); `imagemagick`
 recommended for the 280×158 thumb (the tool degrades gracefully without
 it).
 

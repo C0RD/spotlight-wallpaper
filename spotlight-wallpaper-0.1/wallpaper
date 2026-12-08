@@ -104,6 +104,16 @@ sub basename_str {
     return $s;
 }
 
+# Command-line arguments arrive as bytes; decode as UTF-8 when possible so
+# non-ASCII captions/names do not get re-encoded as Latin-1 downstream.
+sub decode_arg {
+    my ($s) = @_;
+    return $s unless defined $s;
+    $s =~ s/^\s+|\s+$//g;
+    utf8::decode($s);
+    return $s;
+}
+
 sub read_json_file {
     my ($file) = @_;
     return {} unless defined $file && -f $file;
@@ -315,9 +325,10 @@ sub strftime_now {
 sub current_caption {
     my ($cfg) = @_;
     if (defined $cfg->{background_id} && defined $cfg->{teams_uploads_dir}) {
-        my ($txt) = slot_paths($cfg);
+        my @paths = slot_paths($cfg);
+        my $txt = $paths[2];
         if (-f $txt) {
-            open my $fh, '<', $txt or return undef;
+            open my $fh, '<:encoding(UTF-8)', $txt or return undef;
             local $/;
             my $c = <$fh>;
             close $fh;
@@ -517,7 +528,8 @@ sub cmd_next {
     my $pick = $pool[ int(rand(scalar @pool)) ];
     my $caption;
     if (-f $pick . '.txt') {
-        open my $fh, '<', "$pick.txt" or die "wallpaper: $pick.txt: $!\n";
+        open my $fh, '<:encoding(UTF-8)', "$pick.txt"
+            or die "wallpaper: $pick.txt: $!\n";
         local $/;
         $caption = <$fh>;
         close $fh;
@@ -564,6 +576,7 @@ sub cmd_slot {
     if ($action eq 'new') {
         die "wallpaper: `slot new NAME` needs a name\n"
             unless defined $arg && length $arg;
+        $arg = decode_arg($arg);
         my $dir = require_teams_dir($cfg);
 
         my $src;
@@ -712,9 +725,12 @@ sub cmd_cron {
 
     # install
     crontab_set(@kept, cron_entry_lines());
-    print "removed " . scalar(@removed) . " old entries" . (
-            grep { m{change-wallpaper|get-wallpaper\.pl} } @removed
-            ? " (incl. legacy wallpaper lines)" : "") . "\n" if @removed;
+    if (@removed) {
+        my $n = scalar @removed;
+        my $legacy = scalar grep { m{change-wallpaper|get-wallpaper\.pl} } @removed;
+        print "removed $n old entries"
+            . ($legacy ? " (incl. legacy wallpaper lines)" : "") . "\n";
+    }
     print "installed managed crontab entries:\n";
     print "  $_" for cron_entry_lines();
     print "hourly rotation (wallpaper next) at :30, daily feed refresh\n"
@@ -831,6 +847,11 @@ sub uuid4 {
         . '-' . substr($s, 16, 4) . '-' . substr($s, 20, 12);
 }
 
+# character-based I/O end to end: sidecar captions are UTF-8, so stdout
+# and stderr encode to UTF-8 when printing decoded strings
+binmode(STDOUT, ':encoding(UTF-8)');
+binmode(STDERR, ':encoding(UTF-8)');
+
 my $cmd = shift @ARGV;
 $cmd = 'show' unless defined $cmd;
 
@@ -846,7 +867,7 @@ eval {
         my $src = shift @args;
         die_usage("set needs a file or picture URL") unless defined $src;
         die_usage("unexpected arguments: @args") if @args;
-        cmd_set($src, $caption);
+        cmd_set($src, defined $caption ? decode_arg($caption) : undef);
     }
     elsif ($cmd eq 'unpin') {
         cmd_unpin();
