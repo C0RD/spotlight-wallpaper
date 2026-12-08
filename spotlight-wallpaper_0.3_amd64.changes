@@ -1,0 +1,49 @@
+Format: 1.8
+Date: Tue, 08 Dec 2026 16:55:00 +0100
+Source: spotlight-wallpaper
+Binary: spotlight-wallpaper
+Architecture: source all
+Version: 0.3
+Distribution: unstable
+Urgency: medium
+Maintainer: Cord Beermann <cord@Wunder-Nett.org>
+Changed-By: Cord Beermann <cord@Wunder-Nett.org>
+Description:
+ spotlight-wallpaper - keep an MS Teams video-call background up to date
+Changes:
+ spotlight-wallpaper (0.3) unstable; urgency=medium
+ .
+   * Install the README in /usr/share/doc/spotlight-wallpaper (design
+     requirement from the originating ticket, missing since 0.1).
+   * Feed: select the landscape original explicitly - prefer the
+     unsuffixed original image URL, fall back to the largest landscape
+     sized variant; no longer relies on the feed's link order.
+   * Exit codes: the old error-handler pattern (anchored alternative
+     after the prefix strip, unanchored "needs"/"unknown") was partly
+     dead and misclassified runtime errors (e.g. the placeholder needing
+     imagemagick, or LWP "Unknown error") as usage errors. Runtime
+     failures now always exit 1; usage errors already exit 2 via
+     die_usage(), which never reaches the handler.
+   * Package description and the man page "status" entry now document
+     the timer backend (doc drift since 0.2); the man page documents the
+     slot-new placeholder in the README as well.
+   * Refactor: shared helpers for the HTTP user agent (new_ua), the log
+     tail printout (3 sites) and the list-timers query (2 sites); the
+     four timer units are generated from one job table; the legacy cron
+     line pattern is a constant; dropped the unused parameter of
+     cron_entry_lines.
+Checksums-Sha1:
+ a116204f6f47bc7657836a54acea205ade88d1a0 659 spotlight-wallpaper_0.3.dsc
+ ae4df96c8329e50ed0f10e99cc6aea1317f2976e 16984 spotlight-wallpaper_0.3.tar.xz
+ 54ac4b42ffbc1c4368136c09653d9c59d0785a2a 20556 spotlight-wallpaper_0.3_all.deb
+ f38e72831c1f1dcca2b739689269ae4851400ee4 4806 spotlight-wallpaper_0.3_amd64.buildinfo
+Checksums-Sha256:
+ ccdd526e36c16215b1516783aa59b88f721cc0479bde45e0d6e9f17d1291455f 659 spotlight-wallpaper_0.3.dsc
+ 1aa6b16f2fde7cff072a7b8372e61a6252e193e0fae1717efaa6ee2e112a5ff6 16984 spotlight-wallpaper_0.3.tar.xz
+ ea3cff818bde4750998e6c1d86314995a3e186a3451817de1e229e89bf9249b5 20556 spotlight-wallpaper_0.3_all.deb
+ 8037e77a16b1eec15d04298ed40d0ec740cb9172e7064705ea6494db47160b79 4806 spotlight-wallpaper_0.3_amd64.buildinfo
+Files:
+ 3bef731f1da507df23d19cad6f32a185 659 utils optional spotlight-wallpaper_0.3.dsc
+ 5b23484ef8937434231c4994607375d7 16984 utils optional spotlight-wallpaper_0.3.tar.xz
+ 0e650780d19ebef762cad59c897dc597 20556 utils optional spotlight-wallpaper_0.3_all.deb
+ b247dc22930efa188104fe539c9d7709 4806 utils optional spotlight-wallpaper_0.3_amd64.buildinfo

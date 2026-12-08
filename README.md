@@ -44,6 +44,10 @@ wallpaper fetch          # fill the collection (optional but recommended)
 wallpaper slot new "Spotlight"
 ```
 
+With an empty collection (and no usable existing upload), `slot new`
+generates a simple gradient placeholder so the slot can be registered
+anyway; the next rotation replaces it.
+
 Then **once**: open Teams → camera/video settings → **Backgrounds** and
 pick the newly added image. The slot GUID is recorded in
 `~/.config/spotlight-wallpaper/config.json` automatically.

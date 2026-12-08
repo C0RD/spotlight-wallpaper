@@ -1,0 +1,42 @@
+Source: spotlight-wallpaper
+Section: utils
+Priority: optional
+Maintainer: Cord Beermann <cord@Wunder-Nett.org>
+# The single-binary dh addon is activated explicitly (this package has
+# exactly one binary package, spotlight-wallpaper) so that the build does
+# not rely on the implicit compat-13 fallback that is removed in compat 15.
+Build-Depends: debhelper-compat (= 14), dh-sequence-single-binary
+Standards-Version: 4.7.3
+Rules-Requires-Root: no
+Homepage: https://github.com/C0RD/spotlight-wallpaper
+
+Package: spotlight-wallpaper
+Architecture: all
+# buildsystem=none: no dh_shlibdeps, hence no ${misc:Depends} -- plain
+# interpreter and module dependencies for the Perl script.
+Depends: perl | perl5, libwww-perl, libxml-simple-perl, libhtml-tree-perl
+Recommends: imagemagick
+Description: keep an MS Teams video-call background up to date
+ spotlight-wallpaper provides the "wallpaper" command: a single-file
+ Perl tool that keeps the video-call background selected in MS Teams
+ (new Teams) up to date with images from the Windows Spotlight feed
+ (https://windows10spotlight.com).
+ .
+ It maintains a local image collection ("wallpaper fetch", landscape
+ images, capped and pruned), rotates a random image into the registered
+ Teams background slot ("wallpaper next"), and can apply a custom
+ wallpaper from a local file or a picture URL ("wallpaper set"), pinning
+ it against rotation until "wallpaper unpin".
+ .
+ The tool overwrites the selected Teams background upload in place
+ (image, 280x158 thumb and caption sidecar) inside the Windows-side
+ Teams background directory (auto-detected under the WSL /mnt/c mount,
+ overridable). The optional scheduler for hourly rotation and the daily
+ feed refresh has two alternative backends: "wallpaper cron" manages
+ user-crontab entries, "wallpaper timer" installs systemd user timers
+ with Persistent catch-up of runs missed while the machine was off.
+ .
+ This is a local maintenance package, not part of any upstream project:
+ it packages a single self-contained script maintained in parallel with
+ the local apt repository, together with a man page. It is provided
+ without any guarantees or support.

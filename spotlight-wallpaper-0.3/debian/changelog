@@ -1,0 +1,79 @@
+spotlight-wallpaper (0.3) unstable; urgency=medium
+
+  * Install the README in /usr/share/doc/spotlight-wallpaper (design
+    requirement from the originating ticket, missing since 0.1).
+  * Feed: select the landscape original explicitly - prefer the
+    unsuffixed original image URL, fall back to the largest landscape
+    sized variant; no longer relies on the feed's link order.
+  * Exit codes: the old error-handler pattern (anchored alternative
+    after the prefix strip, unanchored "needs"/"unknown") was partly
+    dead and misclassified runtime errors (e.g. the placeholder needing
+    imagemagick, or LWP "Unknown error") as usage errors. Runtime
+    failures now always exit 1; usage errors already exit 2 via
+    die_usage(), which never reaches the handler.
+  * Package description and the man page "status" entry now document
+    the timer backend (doc drift since 0.2); the man page documents the
+    slot-new placeholder in the README as well.
+  * Refactor: shared helpers for the HTTP user agent (new_ua), the log
+    tail printout (3 sites) and the list-timers query (2 sites); the
+    four timer units are generated from one job table; the legacy cron
+    line pattern is a constant; dropped the unused parameter of
+    cron_entry_lines.
+
+ -- Cord Beermann <cord@Wunder-Nett.org>  Tue, 08 Dec 2026 16:55:00 +0100
+
+spotlight-wallpaper (0.2) unstable; urgency=medium
+
+  * New "timer" subcommand: systemd user timer backend as an alternative
+    scheduler for the two jobs (fetch daily at 09:00, rotate hourly at
+    :30), both with Persistent=true so a run missed while the machine
+    was off fires once at the next boot. "wallpaper timer
+    install|remove|status"; the two backends are mutually exclusive
+    (status warns when both are active). The timer services wrap the
+    command in /bin/sh -c for the log redirection: systemd >= 263 no
+    longer parses shell redirects in ExecStart (they reach the program
+    as literal arguments).
+  * 60 s per-request timeout on the HTTP user agents (default 180 s
+    stalls the scheduled jobs on blackholed network routes).
+  * Fix: error messages from "wallpaper set" and "wallpaper fetch"
+    were double-prefixed ("wallpaper: wallpaper: ...").
+  * Renamed the shared schedule log to
+    ~/.local/state/spotlight-wallpaper/wallpaper.log (was cron.log);
+    "status" now reports both scheduler backends under a "schedule"
+    section. "wallpaper cron install" regenerates the crontab entries
+    with the new log path (re-run it once after the upgrade).
+  * Fix: the status views lost the trailing newline of the last
+    printed log line (log tails ran into the next line).
+
+ -- Cord Beermann <cord@Wunder-Nett.org>  Tue, 08 Dec 2026 15:40:00 +0100
+
+spotlight-wallpaper (0.1) unstable; urgency=medium
+
+  * Initial release: single-file Perl "wallpaper" tool that keeps the
+    video-call background selected in MS Teams (new Teams) up to date.
+  * Slot model: the tool overwrites one registered Teams background
+    upload (<uuid>.jpeg + 280x158 thumb + caption sidecar) in place, so
+    the background already picked in the Teams UI silently changes. The
+    slot is created via "wallpaper slot new <name>" (fresh upload to pick
+    once in the Teams background picker) or recorded via
+    "wallpaper slot <guid>"; a vanished slot file is recreated on the
+    next run (self-healing).
+  * Commands: show the current caption, "set <file|url> [--caption]"
+    (custom wallpaper, pinned against rotation), "unpin", "fetch"
+    (Windows Spotlight RSS feed, original landscape images, captions
+    from the entry title, collection capped at max_collection with
+    oldest-first pruning), "next [--force]" (random rotation, never the
+    current image), "status" (effective config with origins, Teams path
+    verification, slot/candidates, pin, collection, cron state),
+    "slot" and "cron install|remove|status" (marker-based user-crontab
+    entries: hourly next, daily fetch, log in the user state dir).
+  * All paths and behaviour configurable in
+    ~/.config/spotlight-wallpaper/config.json (mode 0600), every key
+    overridable via SWP_* environment variables; Windows drive mount
+    and profile are auto-detected (WSL /mnt/c, fallback
+    /media/sf_C_DRIVE).
+  * Migrated from the legacy ~/bin/wallpaper, ~/bin/change-wallpaper
+    and ~/bin/get-wallpaper.pl scripts (VirtualBox-era paths, silently
+    failing on WSL2 since the cutover).
+
+ -- Cord Beermann <cord@Wunder-Nett.org>  Tue, 8 Dec 2026 12:00:00 +0100
