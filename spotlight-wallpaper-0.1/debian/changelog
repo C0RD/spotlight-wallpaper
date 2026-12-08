@@ -1,0 +1,30 @@
+spotlight-wallpaper (0.1) unstable; urgency=medium
+
+  * Initial release: single-file Perl "wallpaper" tool that keeps the
+    video-call background selected in MS Teams (new Teams) up to date.
+  * Slot model: the tool overwrites one registered Teams background
+    upload (<uuid>.jpeg + 280x158 thumb + caption sidecar) in place, so
+    the background already picked in the Teams UI silently changes. The
+    slot is created via "wallpaper slot new <name>" (fresh upload to pick
+    once in the Teams background picker) or recorded via
+    "wallpaper slot <guid>"; a vanished slot file is recreated on the
+    next run (self-healing).
+  * Commands: show the current caption, "set <file|url> [--caption]"
+    (custom wallpaper, pinned against rotation), "unpin", "fetch"
+    (Windows Spotlight RSS feed, original landscape images, captions
+    from the entry title, collection capped at max_collection with
+    oldest-first pruning), "next [--force]" (random rotation, never the
+    current image), "status" (effective config with origins, Teams path
+    verification, slot/candidates, pin, collection, cron state),
+    "slot" and "cron install|remove|status" (marker-based user-crontab
+    entries: hourly next, daily fetch, log in the user state dir).
+  * All paths and behaviour configurable in
+    ~/.config/spotlight-wallpaper/config.json (mode 0600), every key
+    overridable via SWP_* environment variables; Windows drive mount
+    and profile are auto-detected (WSL /mnt/c, fallback
+    /media/sf_C_DRIVE).
+  * Migrated from the legacy ~/bin/wallpaper, ~/bin/change-wallpaper
+    and ~/bin/get-wallpaper.pl scripts (VirtualBox-era paths, silently
+    failing on WSL2 since the cutover).
+
+ -- Cord Beermann <cord@Wunder-Nett.org>  Tue, 8 Dec 2026 12:00:00 +0100

@@ -1,0 +1,209 @@
+.\" wallpaper(1) - MS Teams video-call background manager
+.\" Part of the spotlight-wallpaper package.
+.TH WALLPAPER 1 "2026\-12\-08" "spotlight-wallpaper 0.1" "User Commands"
+.SH NAME
+wallpaper \- keep an MS Teams video\-call background up to date
+.SH SYNOPSIS
+.B wallpaper
+[\fIcommand\fR] [\fIoptions\fR]
+.SH DESCRIPTION
+.B wallpaper
+keeps the video\-call background selected in MS Teams (new Teams) up to
+date. It works on a single registered Teams background
+\fBslot\fR: a
+.I <uuid>.jpeg
+pair (image, 280x158 thumbnail and a caption sidecar) inside the
+Windows\-side Teams background upload directory. The commands
+.B set
+and
+.B next
+overwrite that pair in place, so the background already selected in the
+Teams user interface silently changes to the new image \- no re\-selection
+in Teams is needed after the initial setup.
+.PP
+The image source is the
+.UR https://windows10spotlight.com
+Windows Spotlight
+.UE
+RSS feed (landscape images and captions), downloaded into a local
+collection that is capped at a configurable maximum. Custom wallpapers
+can be applied from a local file or a picture URL and are
+.I pinned
+against rotation until unpinned.
+.PP
+All paths and behaviour are configurable (see
+.B CONFIGURATION
+); every value can be overridden through an environment variable.
+.SH COMMANDS
+.TP
+.B wallpaper
+Show the caption of the currently applied wallpaper.
+.TP
+.BI wallpaper\ set\ SOURCE
+Apply a custom wallpaper.
+.I SOURCE
+is a local image file or an
+.I http(s)
+picture URL (downloaded on the fly). The wallpaper is
+.I pinned
+:
+.BR next
+will skip rotation until
+.BR unpin .
+Options:
+.TP
+.BI \-\-caption\ TEXT
+Caption for the wallpaper; defaults to the file name without extension.
+.TP
+.BI wallpaper\ unpin
+Allow rotation again.
+.TP
+.BI wallpaper\ fetch
+Download the images from the configured feed (first/original landscape
+variant per entry, caption from the entry title) into the local
+collection. Existing images are only re\-checked (HTTP conditional
+mirror), so a daily run is cheap. Afterwards the collection is pruned
+down to
+.BR max_collection
+(oldest first).
+.TP
+.BI wallpaper\ next
+Apply a random image from the collection to the slot (never the current
+one). Skips silently while a wallpaper is pinned.
+Options:
+.TP
+.B \-\-force
+Rotate even while pinned (unpins as a side effect of applying a new one).
+.TP
+.BI wallpaper\ status
+Show the effective configuration (with the origin of each value),
+verify the Windows/Teams paths, show the slot state (including a
+self\-healing hint when the slot file vanished), candidate slot GUIDs,
+the current wallpaper and pin state, collection statistics, and the
+state of the managed cron entries and the cron daemon.
+.TP
+.BI wallpaper\ slot\ new\ NAME
+Create a fresh background slot: a new
+.BR 11111111\- <uuid4>
+pair in the Teams upload directory (filled with the newest collection
+image, an existing upload, or a generated placeholder), and record its
+GUID as the slot. \fBOnce\fR: open Teams, video/camera settings,
+Backgrounds, and pick the new image. After that,
+.B set
+/
+.B next
+update it in place.
+.TP
+.BI wallpaper\ slot\ GUID
+Record the GUID of an existing upload in the Teams upload directory as
+the slot (the
+.I <GUID>.jpeg
+file must exist).
+.TP
+.BI wallpaper\ slot
+Show the current slot and list the candidate GUIDs in the upload
+directory (size, date).
+.TP
+.BI wallpaper\ cron\ install
+Install the managed user\-crontab entries (hourly
+.BR next ,
+daily
+.BR fetch ,
+log to
+.I ~/.local/state/spotlight-wallpaper/cron.log
+). Idempotent; replaces previously managed entries and migrates the
+legacy
+.I change-wallpaper
+/
+.I get-wallpaper.pl
+lines. No other crontab lines are touched.
+.TP
+.BI wallpaper\ cron\ remove
+Remove the managed crontab entries (identified by the trailing
+.BR '#\ spotlight-wallpaper'
+marker).
+.TP
+.BI wallpaper\ cron\ status
+Show the managed entries, any legacy entries, the cron daemon state and
+the last log lines.
+.TP
+.BI wallpaper\ version
+Print the package version.
+.SH CONFIGURATION
+Configuration file:
+.I ~/.config/spotlight-wallpaper/config.json
+(mode 0600, created by
+.BR 'slot\ new'
+/
+.BR 'slot\ GUID'
+). Keys, defaults and environment overrides:
+.PP
+.TS
+tab(;);
+l l l.
+Key;default;environment variable
+windows_root;auto\-detect: /mnt/c, then /media/sf_C_DRIVE;SWP_WINDOWS_ROOT
+windows_user;auto\-detect: the single real profile under <root>/Users;SWP_WINDOWS_USER
+teams_uploads_dir;auto\-detect: <root>/Users/<user>/AppData/Local/Packages/MSTeams_8wekyb3d8bbwe/LocalCache/Microsoft/MSTeams/Backgrounds/Uploads;SWP_TEAMS_UPLOADS_DIR
+background_id;unset (set via\ B slot);SWP_BACKGROUND_ID
+feed_url;https://windows10spotlight.com/feed;SWP_FEED_URL
+collection_dir;~/.local/share/spotlight-wallpaper;SWP_COLLECTION_DIR
+max_collection;100;SWP_MAX_COLLECTION
+thumb_width;280;SWP_THUMB_W
+thumb_height;158;SWP_THUMB_H
+.TE
+.PP
+Priority: environment variable > config file > auto\-detect > default.
+.SH FILES
+.TP
+.I ~/.config/spotlight-wallpaper/config.json
+Configuration (mode 0600).
+.TP
+.I ~/.local/share/spotlight-wallpaper/
+Image collection
+.BR (spotlight\- <file>.jpg
+plus caption sidecars
+.BR .txt ).
+.TP
+.I ~/.local/state/spotlight-wallpaper/state.json
+Current wallpaper, source, pin state, timestamps.
+.TP
+.I ~/.local/state/spotlight-wallpaper/cron.log
+Log of the managed cron runs.
+.SH EXIT STATUS
+.TP
+0
+Success (including
+.BR next
+skipped because of a pin).
+.TP
+1
+Runtime error (missing slot configuration, missing Teams directory,
+feed/download failures, ...).
+.TP
+2
+Usage error.
+.SH REQUIREMENTS
+Perl with
+.BR LWP::UserAgent
+(
+.I libwww-perl
+),
+.BR XML::Simple
+(
+.I libxml-simple-perl
+)
+and
+.BR HTML::TreeBuilder
+(
+.I libhtml-treebuilder-perl
+).
+.B imagemagick
+(
+.B convert
+)
+is recommended for thumbnail generation; without it the tool warns and
+skips the thumbnail.
+.SH SEE ALSO
+.BR convert (1),
+.BR crontab (5)

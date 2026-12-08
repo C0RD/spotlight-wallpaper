@@ -1,0 +1,904 @@
+#!/usr/bin/perl
+#
+# wallpaper - keep an MS Teams (new Teams) video-call background up to date
+#
+# Part of the spotlight-wallpaper package (native Debian package, single-file
+# Perl tool, Python-free, no non-core modules beyond LWP / XML::Simple /
+# HTML::TreeBuilder).
+#
+# The tool manages one registered Teams background "slot": a <uuid>.jpeg pair
+# inside the Windows-side Teams background upload directory. set/next
+# overwrite that pair in place, so the background already selected in the
+# Teams UI silently changes to the new image.
+#
+# Config:  ~/.config/spotlight-wallpaper/config.json  (mode 0600)
+# State:   ~/.local/state/spotlight-wallpaper/state.json
+# Collection: ~/.local/share/spotlight-wallpaper/
+#
+# Every config value can be overridden via an SWP_* environment variable.
+
+use strict;
+use warnings;
+
+use File::Path qw(make_path);
+use File::Copy qw(copy);
+use File::Temp qw(tempfile);
+use Getopt::Long qw(GetOptionsFromArray);
+use JSON::PP;
+use LWP::UserAgent;
+use XML::Simple;
+use HTML::TreeBuilder;
+
+use constant VERSION => '0.1';
+
+my %ENV_KEYS = (
+    windows_root      => 'SWP_WINDOWS_ROOT',
+    windows_user      => 'SWP_WINDOWS_USER',
+    teams_uploads_dir => 'SWP_TEAMS_UPLOADS_DIR',
+    background_id     => 'SWP_BACKGROUND_ID',
+    feed_url          => 'SWP_FEED_URL',
+    collection_dir    => 'SWP_COLLECTION_DIR',
+    max_collection    => 'SWP_MAX_COLLECTION',
+    thumb_width       => 'SWP_THUMB_W',
+    thumb_height      => 'SWP_THUMB_H',
+);
+
+my $CRON_MARKER = '# spotlight-wallpaper';
+my $FEED_DEFAULT = 'https://windows10spotlight.com/feed';
+
+# ---------------------------------------------------------------------------
+# small helpers
+# ---------------------------------------------------------------------------
+
+sub die_usage {
+    my ($msg) = @_;
+    print STDERR "wallpaper: $msg\n" if defined $msg && length $msg;
+    print STDERR usage();
+    exit 2;
+}
+
+sub usage {
+    return <<'USAGE';
+Usage: wallpaper [command] [options]
+
+Commands:
+  wallpaper                show the caption of the current wallpaper
+  wallpaper set SRC        apply a custom wallpaper from a local file or a
+                           picture URL; pins it against rotation
+                           options: --caption TEXT
+  wallpaper unpin          allow rotation again
+  wallpaper fetch          download the Windows Spotlight feed (landscape
+                           images) into the local collection, prune the
+                           collection down to max_collection
+  wallpaper next           apply a random image from the collection to the
+                           Teams slot (skips while pinned)
+                           options: --force
+  wallpaper status         show effective config, Teams paths, slot, pin,
+                           collection and cron state
+  wallpaper slot new NAME  create a fresh Teams background slot (NAME is the
+                           caption); pick the new image in the Teams picker
+                           once
+  wallpaper slot GUID      record an existing upload's GUID as the slot
+  wallpaper slot           show the current slot and the candidate GUIDs
+  wallpaper cron install   install the managed user-crontab entries
+                           (hourly next, daily fetch); replaces the legacy
+                           change-wallpaper / get-wallpaper.pl lines
+  wallpaper cron remove    remove the managed crontab entries
+  wallpaper cron status    show managed crontab entries and the cron daemon
+  wallpaper version        print the package version
+
+Config: ~/.config/spotlight-wallpaper/config.json (all keys overridable via
+the SWP_* environment variables, see the wallpaper(1) man page).
+USAGE
+}
+
+sub mtime {
+    my ($file) = @_;
+    my @s = stat($file);
+    return $s[9] // 0;
+}
+
+sub basename_str {
+    my ($s) = @_;
+    $s =~ s{.*/}{};
+    return $s;
+}
+
+sub read_json_file {
+    my ($file) = @_;
+    return {} unless defined $file && -f $file;
+    open my $fh, '<', $file or die "wallpaper: cannot read $file: $!\n";
+    local $/;
+    my $j = <$fh>;
+    close $fh;
+    $j =~ s/^\s+//;
+    $j =~ s/\s+$//;
+    return {} unless length $j;
+    my $ref = eval { JSON::PP->new->utf8->decode($j) };
+    die "wallpaper: $file is not valid JSON: $@\n" unless ref $ref eq 'HASH';
+    return $ref;
+}
+
+sub write_json_file {
+    my ($file, $ref) = @_;
+    my ($dir) = $file =~ m{^(.*)/[^/]+$};
+    make_path($dir) if defined $dir && length $dir && !-d $dir;
+    open my $fh, '>', $file or die "wallpaper: cannot write $file: $!\n";
+    my @omask = umask 0077;
+    print $fh JSON::PP->new->utf8->canonical->pretty->encode($ref);
+    close $fh or die "wallpaper: closing $file: $!\n";
+    chmod 0600, $file;
+    umask $omask[0];
+}
+
+sub state_file { return $ENV{HOME} . '/.local/state/spotlight-wallpaper/state.json'; }
+sub config_file { return $ENV{HOME} . '/.config/spotlight-wallpaper/config.json'; }
+sub cron_log_file { return $ENV{HOME} . '/.local/state/spotlight-wallpaper/cron.log'; }
+
+sub read_state { return read_json_file(state_file()); }
+
+sub write_state {
+    my ($ref) = @_;
+    write_json_file(state_file(), $ref);
+}
+
+sub set_config {
+    my (%kv) = @_;
+    my %cfg = %{ read_json_file(config_file()) };
+    @cfg{ keys %kv } = values %kv;
+    write_json_file(config_file(), \%cfg);
+}
+
+# ---------------------------------------------------------------------------
+# effective configuration (env > config file > auto-detect > default)
+# ---------------------------------------------------------------------------
+
+sub effective_config {
+    my %cfg;
+    my %origin;
+
+    my %filecfg = %{ read_json_file(config_file()) };
+
+    for my $k (keys %ENV_KEYS) {
+        if (defined $ENV{ $ENV_KEYS{$k} }) {
+            $cfg{$k} = $ENV{ $ENV_KEYS{$k} };
+            $origin{$k} = 'env';
+        }
+        elsif (exists $filecfg{$k}) {
+            $cfg{$k} = $filecfg{$k};
+            $origin{$k} = 'config';
+        }
+    }
+
+    if (!defined $cfg{windows_root}) {
+        for my $r ('/mnt/c', '/media/sf_C_DRIVE') {
+            if (-d $r) { $cfg{windows_root} = $r; last; }
+        }
+        $origin{windows_root} = 'auto';
+    }
+
+    if (!defined $cfg{windows_user} && defined $cfg{windows_root}) {
+        my $u = $cfg{windows_root} . '/Users';
+        if (-d $u) {
+            opendir my $dh, $u or die "wallpaper: cannot list $u: $!\n";
+            my @users = grep {
+                !m{^\.} && !m{^(All Users|Default|Default User|Public)$} && -d "$u/$_"
+            } readdir $dh;
+            closedir $dh;
+            if (@users == 1) {
+                $cfg{windows_user} = $users[0];
+                $origin{windows_user} = 'auto';
+            }
+            elsif (@users > 1) {
+                warn "wallpaper: multiple Windows profiles found (@users); "
+                    . "set SWP_WINDOWS_USER or windows_user in the config\n";
+            }
+        }
+        $origin{windows_user} //= 'auto';
+    }
+
+    if (!defined $cfg{teams_uploads_dir}
+        && defined $cfg{windows_root} && defined $cfg{windows_user})
+    {
+        $cfg{teams_uploads_dir} =
+            $cfg{windows_root} . '/Users/' . $cfg{windows_user}
+            . '/AppData/Local/Packages/MSTeams_8wekyb3d8bbwe/LocalCache'
+            . '/Microsoft/MSTeams/Backgrounds/Uploads';
+        $origin{teams_uploads_dir} = 'auto';
+    }
+
+    if (!defined $cfg{feed_url}) {
+        $cfg{feed_url} = $FEED_DEFAULT;
+        $origin{feed_url} = 'default';
+    }
+    if (!defined $cfg{collection_dir}) {
+        $cfg{collection_dir} = $ENV{HOME} . '/.local/share/spotlight-wallpaper';
+        $origin{collection_dir} = 'default';
+    }
+    if (!defined $cfg{max_collection}) {
+        $cfg{max_collection} = 100;
+        $origin{max_collection} = 'default';
+    }
+    if (!defined $cfg{thumb_width}) {
+        $cfg{thumb_width} = 280;
+        $origin{thumb_width} = 'default';
+    }
+    if (!defined $cfg{thumb_height}) {
+        $cfg{thumb_height} = 158;
+        $origin{thumb_height} = 'default';
+    }
+    if (!defined $cfg{background_id}) {
+        $origin{background_id} = 'unset';
+    }
+
+    return \%cfg, \%origin;
+}
+
+sub require_slot_cfg {
+    my ($cfg) = @_;
+    return if defined $cfg->{background_id};
+    die "no Teams background slot configured.\n"
+      . "Run `wallpaper slot new <name>` (create a fresh slot, then pick it in\n"
+      . "the Teams background picker once) or `wallpaper slot <guid>` (record an\n"
+      . "existing upload; `wallpaper slot` lists the candidates).\n";
+}
+
+sub require_teams_dir {
+    my ($cfg) = @_;
+    my $dir = $cfg->{teams_uploads_dir};
+    return $dir if defined $dir && -d $dir;
+    die "Teams background upload directory not found"
+      . (defined $dir ? ": $dir\n" : ".\n")
+      . "Is new Teams installed on the Windows side and is the drive mounted\n"
+      . "(WSL: /mnt/c)? Set teams_uploads_dir in the config if the path differs.\n";
+}
+
+# ---------------------------------------------------------------------------
+# slot plumbing
+# ---------------------------------------------------------------------------
+
+sub slot_paths {
+    my ($cfg) = @_;
+    my $dir = require_teams_dir($cfg);
+    my $guid = $cfg->{background_id};
+    return (
+        $dir . "/$guid.jpeg",
+        $dir . "/${guid}_thumb.jpeg",
+        $dir . "/$guid.jpeg.txt",
+    );
+}
+
+sub make_thumb {
+    my ($main, $thumb, $cfg) = @_;
+    my $rc = system('convert', $main,
+        '-resize', $cfg->{thumb_width} . 'x' . $cfg->{thumb_height}, $thumb);
+    if ($rc != 0) {
+        warn "wallpaper: thumb generation failed (rc=$rc, is imagemagick's\n"
+            . "`convert` installed?); continuing without a thumb\n";
+    }
+}
+
+# Apply a source image to the slot (jpeg + thumb + caption sidecar), update
+# state. %opt: source => 'feed'|'custom', pinned => 0/1, name => display name.
+sub apply_to_slot {
+    my ($src, $caption, %opt) = @_;
+    my ($cfg) = effective_config();
+    require_slot_cfg($cfg);
+
+    my ($main, $thumb, $txt) = slot_paths($cfg);
+
+    copy($src, $main) or die "wallpaper: copying to $main failed: $!\n";
+    make_thumb($main, $thumb, $cfg);
+
+    open my $fh, '>:encoding(UTF-8)', $txt
+        or die "wallpaper: cannot write $txt: $!\n";
+    print $fh $caption, "\n";
+    close $fh;
+
+    my %state = %{ read_state() };
+    $state{current} = {
+        name       => $opt{name} // basename_str($src),
+        caption    => $caption,
+        source     => $opt{source} // 'custom',
+        pinned     => $opt{pinned} ? 1 : 0,
+        applied_at => strftime_now(),
+    };
+    write_state(\%state);
+}
+
+sub strftime_now {
+    my @t = gmtime();
+    return sprintf '%04d-%02d-%02dT%02d:%02d:%02dZ',
+        $t[5] + 1900, $t[4] + 1, $t[3], $t[2], $t[1], $t[0];
+}
+
+sub current_caption {
+    my ($cfg) = @_;
+    if (defined $cfg->{background_id} && defined $cfg->{teams_uploads_dir}) {
+        my ($txt) = slot_paths($cfg);
+        if (-f $txt) {
+            open my $fh, '<', $txt or return undef;
+            local $/;
+            my $c = <$fh>;
+            close $fh;
+            $c =~ s/^\s+//;
+            $c =~ s/\s+$//;
+            return length $c ? $c : undef;
+        }
+    }
+    my %state = %{ read_state() };
+    return $state{current}{caption} if $state{current};
+    return undef;
+}
+
+sub candidate_guids {
+    my ($cfg) = @_;
+    my $dir = $cfg->{teams_uploads_dir};
+    return () unless defined $dir && -d $dir;
+    opendir my $dh, $dir or return ();
+    my @files = readdir $dh;
+    closedir $dh;
+    my %seen;
+    my @guids;
+    for my $f (@files) {
+        next unless $f =~ m{^([0-9a-fA-F-]{36})\.jpeg$};
+        my $g = lc $1;
+        next if $seen{$g}++;
+        push @guids, $g;
+    }
+    return sort @guids;
+}
+
+# ---------------------------------------------------------------------------
+# collection
+# ---------------------------------------------------------------------------
+
+sub collection_images {
+    my ($dir) = @_;
+    return () unless defined $dir && -d $dir;
+    opendir my $dh, $dir or return ();
+    my @files = grep { m{^spotlight-.*\.(jpe?g|png)$}i } readdir $dh;
+    closedir $dh;
+    return map { $dir . '/' . $_ } @files;
+}
+
+sub prune_collection {
+    my ($cfg) = @_;
+    my @imgs = collection_images($cfg->{collection_dir});
+    my $excess = scalar(@imgs) - $cfg->{max_collection};
+    return unless $excess > 0;
+    my @sorted = sort { mtime($a) <=> mtime($b) } @imgs;
+    for my $f (@sorted[0 .. $excess - 1]) {
+        my $t = $f . '.txt';
+        unlink $f, $t;
+        print "pruned: " . basename_str($f) . "\n";
+    }
+}
+
+# ---------------------------------------------------------------------------
+# commands
+# ---------------------------------------------------------------------------
+
+sub cmd_show {
+    my $caption = current_caption((effective_config())[0]);
+    print "no wallpaper applied yet\n" unless defined $caption;
+    print $caption, "\n" if defined $caption;
+}
+
+sub cmd_set {
+    my ($src, $caption) = @_;
+    my $name;
+
+    if ($src =~ m{^https?://}i) {
+        my $ua = LWP::UserAgent->new;
+        $ua->agent('Mozilla/5.0');
+        # keep the filehandle open: UNLINK => 1 removes the file on close,
+        # so the handle must stay open until the process exits
+        my ($fh, $tmp) = tempfile('swp-XXXXXX', SUFFIX => '.img', UNLINK => 1);
+        my $resp = $ua->get($src, ':content_file' => $tmp);
+        die "wallpaper: download failed: " . $resp->status_line . "\n"
+            unless $resp->is_success;
+        $name = $src;
+        $name =~ s{.*/}{};
+    }
+    else {
+        die "wallpaper: no such file: $src\n" unless -f $src;
+        $name = $src;
+        $name =~ s{.*/}{};
+    }
+    $name =~ s/\.[^.]+$//;
+    $caption = $name unless defined $caption && length $caption;
+
+    apply_to_slot($src, $caption, source => 'custom', pinned => 1, name => $name);
+
+    my ($cfg) = effective_config();
+    print "set custom wallpaper to slot $cfg->{background_id}: $caption\n";
+    print "pinned - `wallpaper next` will skip rotation until `wallpaper unpin`\n";
+}
+
+sub cmd_unpin {
+    my %state = %{ read_state() };
+    die "wallpaper: nothing is pinned (no current wallpaper?)\n"
+        unless $state{current} && $state{current}{pinned};
+    $state{current}{pinned} = 0;
+    write_state(\%state);
+    print "unpinned - rotation resumes\n";
+}
+
+sub cmd_fetch {
+    my ($cfg) = effective_config();
+    my $dir = $cfg->{collection_dir};
+    make_path($dir);
+
+    my $ua = LWP::UserAgent->new;
+    $ua->agent('Mozilla/5.0');
+
+    my $resp = $ua->get($cfg->{feed_url});
+    die "wallpaper: feed fetch failed: " . $resp->status_line . "\n"
+        unless $resp->is_success;
+
+    my $data = $resp->decoded_content;
+    $data =~ s{<script\b.*?</script>}{}gis;
+
+    my $ref = eval { XMLin($data, ForceArray => ['item']) };
+    die "wallpaper: feed parse failed: $@\n" if $@ || !ref $ref;
+    my $items = $ref->{channel}{item};
+    die "wallpaper: no items in feed\n" unless ref $items eq 'ARRAY' && @$items;
+
+    my ($new, $unchanged, $failed, $skipped) = (0, 0, 0, 0);
+
+    for my $item (@$items) {
+        my $caption = $item->{title} // '';
+        $caption =~ s/\s+/ /g;
+        $caption =~ s/^\s+|\s+$//g;
+
+        my $html = $item->{'content:encoded'} // '';
+        my $tree = HTML::TreeBuilder->new;
+        $tree->parse($html);
+        my $url;
+        for my $a ($tree->look_down('_tag', 'a')) {
+            my $href = $a->attr('href') // '';
+            if ($href =~ m{\.(jpe?g|png)$}i) { $url = $href; last; }
+        }
+        $tree->delete;
+        $skipped++ unless defined $url;
+        next unless defined $url;
+
+        my $base = $url;
+        $base =~ s{.*/}{};
+        my $file = "$dir/spotlight-$base";
+
+        my $m = $ua->mirror($url, $file);
+        if ($m->code == 304 || $m->is_success) {
+            open my $fh, '>:encoding(UTF-8)', "$file.txt"
+                or die "wallpaper: cannot write $file.txt: $!\n";
+            print $fh $caption, "\n";
+            close $fh;
+            if ($m->code == 304) { $unchanged++; } else { $new++; }
+        }
+        else {
+            $failed++;
+            warn "wallpaper: mirror failed for $url: " . $m->status_line . "\n";
+        }
+    }
+
+    prune_collection($cfg);
+
+    my @coll = collection_images($dir);
+    my $count = @coll;
+    print "fetch: $new new, $unchanged up-to-date, $failed failed, "
+        . "$skipped without image; collection now $count (cap "
+        . $cfg->{max_collection} . ")\n";
+}
+
+sub cmd_next {
+    my ($force) = @_;
+    my ($cfg) = effective_config();
+    require_slot_cfg($cfg);
+
+    my %state = %{ read_state() };
+    my $cur = $state{current};
+    if ($cur && $cur->{pinned} && !$force) {
+        print "wallpaper is pinned (" . ($cur->{source} // 'custom')
+            . "); run `wallpaper unpin` or `wallpaper next --force`\n";
+        return;
+    }
+
+    my @imgs = collection_images($cfg->{collection_dir});
+    die "collection is empty; run `wallpaper fetch` first\n" unless @imgs;
+
+    my @pool = @imgs;
+    if ($cur && defined $cur->{name}) {
+        my $curname = $cur->{name};
+        @pool = grep { basename_str($_) ne $curname } @imgs;
+        @pool = @imgs unless @pool;
+    }
+
+    my $pick = $pool[ int(rand(scalar @pool)) ];
+    my $caption;
+    if (-f $pick . '.txt') {
+        open my $fh, '<', "$pick.txt" or die "wallpaper: $pick.txt: $!\n";
+        local $/;
+        $caption = <$fh>;
+        close $fh;
+        $caption =~ s/^\s+//;
+        $caption =~ s/\s+$//;
+    }
+    $caption //= $pick;
+    $caption =~ s{.*/}{};
+
+    apply_to_slot($pick, $caption, source => 'feed');
+
+    print "applied " . basename_str($pick)
+        . " to slot $cfg->{background_id}: $caption\n";
+}
+
+sub cmd_slot {
+    my ($action, $arg) = @_;
+    my ($cfg) = effective_config();
+
+    if (!defined $action) {
+        print "slot: " . (defined $cfg->{background_id}
+            ? $cfg->{background_id} : '(not configured)') . "\n";
+        my @g = candidate_guids($cfg);
+        if (@g) {
+            print "candidates in " . ($cfg->{teams_uploads_dir} // '?') . ":\n";
+            for my $g (@g) {
+                my $mark = (defined $cfg->{background_id}
+                    && $g eq $cfg->{background_id}) ? '  (current)' : '';
+                my $size = -s "$cfg->{teams_uploads_dir}/$g.jpeg";
+                my $t = mtime("$cfg->{teams_uploads_dir}/$g.jpeg");
+                printf "  %s  %10d B  %s%s\n", $g,
+                    (defined $size ? $size : 0), scalar localtime($t), $mark;
+            }
+        }
+        elsif (defined $cfg->{teams_uploads_dir} && -d $cfg->{teams_uploads_dir}) {
+            print "no candidate GUIDs found in the uploads directory\n";
+        }
+        else {
+            print "uploads directory not found (see `wallpaper status`)\n";
+        }
+        return;
+    }
+
+    if ($action eq 'new') {
+        die "wallpaper: `slot new NAME` needs a name\n"
+            unless defined $arg && length $arg;
+        my $dir = require_teams_dir($cfg);
+
+        my $src;
+        my @imgs = collection_images($cfg->{collection_dir});
+        if (@imgs) {
+            @imgs = sort { mtime($b) <=> mtime($a) } @imgs;
+            $src = $imgs[0];
+        }
+        elsif (opendir my $dh, $dir) {
+            my @slots = grep { m{^.*\.jpeg$} && !m{_thumb$} } readdir $dh;
+            closedir $dh;
+            $src = $dir . '/' . $slots[0] if @slots;
+        }
+
+        my $guid = '11111111-' . substr(uuid4(), 9);
+        my ($main, $thumb, $txt) = ($dir . "/$guid.jpeg",
+            $dir . "/${guid}_thumb.jpeg", $dir . "/$guid.jpeg.txt");
+
+        if (defined $src) {
+            copy($src, $main)
+                or die "wallpaper: copying to $main failed: $!\n";
+        }
+        else {
+            print "note: collection empty - using a generated placeholder\n";
+            my $rc = system('convert', '-size', '1920x1080',
+                'gradient:#3a6ea5-#16324f', $main);
+            die "wallpaper: creating the placeholder needs imagemagick "
+                . "(`convert`); install imagemagick or run `wallpaper fetch` "
+                . "first\n" unless $rc == 0;
+            $src = $main;
+        }
+        make_thumb($main, $thumb, $cfg);
+        open my $fh, '>:encoding(UTF-8)', $txt
+            or die "wallpaper: cannot write $txt: $!\n";
+        print $fh $arg, "\n";
+        close $fh;
+
+        set_config(background_id => $guid);
+
+        print "created slot $guid (image: "
+            . basename_str($src) . ", caption: $arg)\n";
+        print "Next: open Teams, video/camera settings, Backgrounds - and pick\n"
+            . "this image once. It stays selected; `wallpaper set` and\n"
+            . "`wallpaper next` now update it in place.\n";
+        return;
+    }
+
+    # slot <guid>
+    my $dir = require_teams_dir($cfg);
+    my $g = lc $arg // '';
+    die "wallpaper: `slot GUID` needs a GUID\n" unless length $g;
+    die "wallpaper: no upload named $g.jpeg in $dir\n"
+        unless -f "$dir/$g.jpeg";
+    set_config(background_id => $g);
+    print "slot set to $g\n";
+}
+
+# ---------------------------------------------------------------------------
+# cron management (user crontab, marker-based)
+# ---------------------------------------------------------------------------
+
+sub crontab_lines {
+    my @lines;
+    if (open my $fh, '-|', 'crontab -l') {
+        @lines = <$fh>;
+        close $fh;
+    }
+    return @lines;
+}
+
+sub crontab_set {
+    my (@lines) = @_;
+    open my $fh, '|-', 'crontab -' or die "wallpaper: cannot run crontab: $!\n";
+    print $fh @lines;
+    close $fh or die "wallpaper: crontab update failed: $!\n";
+}
+
+sub cron_entry_lines {
+    my ($home) = @_;
+    my $log = cron_log_file();
+    return (
+        "# managed by `wallpaper cron install` - do not edit " . $CRON_MARKER . "\n",
+        "30 * * * * /usr/bin/wallpaper next >> $log 2>&1 $CRON_MARKER\n",
+        "0 9 * * * /usr/bin/wallpaper fetch >> $log 2>&1 $CRON_MARKER\n",
+    );
+}
+
+sub cmd_cron {
+    my ($action) = @_;
+    $action = 'install' unless defined $action;
+
+    my @cur = crontab_lines();
+    my $has_marker = grep { m{\Q$CRON_MARKER\E} } @cur;
+    my $has_legacy = grep { m{change-wallpaper|get-wallpaper\.pl} } @cur;
+
+    if ($action eq 'status') {
+        print "managed entries: " . ($has_marker ? 'present' : 'missing') . "\n";
+        print "legacy entries:  "
+            . ($has_legacy ? 'present (run `wallpaper cron install` to migrate)'
+                           : 'none') . "\n";
+        if ($has_marker) {
+            print "entries:\n";
+            print "  $_" for grep { m{\Q$CRON_MARKER\E} } @cur;
+        }
+        if ($has_legacy) {
+            print "legacy:\n";
+            print "  $_" for grep { m{change-wallpaper|get-wallpaper\.pl} } @cur;
+        }
+        my $daemon = `systemctl is-active cron 2>/dev/null`;
+        chomp $daemon;
+        print "cron daemon: " . (length $daemon ? $daemon : 'unknown') . "\n";
+        my $log = cron_log_file();
+        if (-f $log) {
+            my @lines;
+            if (open my $fh, '<', $log) {
+                @lines = <$fh>;
+                close $fh;
+                @lines = @lines[-5 .. -1] if @lines > 5;
+            }
+            print "last log lines ($log):\n";
+            print "  $_" for map { s/\s+$//r } @lines;
+        }
+        return;
+    }
+
+    my @kept;
+    my @removed;
+    for my $l (@cur) {
+        if ($l =~ m{\Q$CRON_MARKER\E} || $l =~ m{change-wallpaper|get-wallpaper\.pl}) {
+            push @removed, $l;
+        }
+        else {
+            push @kept, $l;
+        }
+    }
+
+    if ($action eq 'remove') {
+        @removed = grep { m{\Q$CRON_MARKER\E} } @cur;
+        @kept = grep { !m{\Q$CRON_MARKER\E} } @cur;
+        crontab_set(@kept);
+        print "removed " . scalar(@removed) . " managed crontab entries\n"
+            if @removed;
+        print "nothing to remove\n" unless @removed;
+        return;
+    }
+
+    # install
+    crontab_set(@kept, cron_entry_lines());
+    print "removed " . scalar(@removed) . " old entries" . (
+            grep { m{change-wallpaper|get-wallpaper\.pl} } @removed
+            ? " (incl. legacy wallpaper lines)" : "") . "\n" if @removed;
+    print "installed managed crontab entries:\n";
+    print "  $_" for cron_entry_lines();
+    print "hourly rotation (wallpaper next) at :30, daily feed refresh\n"
+        . "(wallpaper fetch) at 09:00\n";
+}
+
+sub cmd_status {
+    my ($cfg, $origin) = effective_config();
+
+    print "config ($ENV{HOME}/.config/spotlight-wallpaper/config.json):\n";
+    for my $k (qw(windows_root windows_user teams_uploads_dir background_id
+                  feed_url collection_dir max_collection thumb_width
+                  thumb_height))
+    {
+        my $v = defined $cfg->{$k} ? $cfg->{$k} : '(unset)';
+        my $o = defined $origin->{$k} ? $origin->{$k} : 'unset';
+        printf "  %-18s %s  [%s]\n", $k . ':', $v, $o;
+    }
+
+    print "\nteams paths:\n";
+    if (defined $cfg->{windows_root} && -d $cfg->{windows_root}) {
+        print "  windows root:      $cfg->{windows_root}  [ok]\n";
+    }
+    else {
+        print "  windows root:      not found - WSL /mnt/c mounted? "
+            . "VirtualBox /media/sf_C_DRIVE?\n";
+    }
+    if (defined $cfg->{teams_uploads_dir}) {
+        if (-d $cfg->{teams_uploads_dir}) {
+            my $w = -w $cfg->{teams_uploads_dir} ? 'writable' : 'NOT writable';
+            print "  uploads dir:       $cfg->{teams_uploads_dir}  [exists, $w]\n";
+        }
+        else {
+            print "  uploads dir:       $cfg->{teams_uploads_dir}  [MISSING]\n";
+        }
+    }
+
+    print "\nslot:\n";
+    if (defined $cfg->{background_id}) {
+        my $dir = $cfg->{teams_uploads_dir};
+        if (defined $dir && -f "$dir/$cfg->{background_id}.jpeg") {
+            print "  id:   $cfg->{background_id}\n";
+            print "  file: present\n";
+        }
+        elsif (defined $dir && -d $dir) {
+            print "  id:   $cfg->{background_id}\n";
+            print "  file: MISSING - the next `set`/`next` run recreates it\n"
+                . "       (if Teams itself deleted the upload, re-pick it in\n"
+                . "        the Teams background picker once)\n";
+        }
+        else {
+            print "  id:   $cfg->{background_id}\n";
+            print "  file: uploads dir missing (see above)\n";
+        }
+    }
+    else {
+        print "  not configured - run `wallpaper slot new <name>`\n";
+        print "  (or `wallpaper slot <guid>`; `wallpaper slot` lists candidates)\n";
+    }
+
+    my %state = %{ read_state() };
+    my $cur = $state{current};
+    print "\ncurrent wallpaper:\n";
+    if ($cur) {
+        my $pin = $cur->{pinned} ? '  [pinned]' : '';
+        printf "  %s  (%s, %s)%s\n", $cur->{caption} // '?',
+            $cur->{source} // '?', $cur->{applied_at} // '?', $pin;
+    }
+    else {
+        print "  none applied yet\n";
+    }
+
+    my @coll = collection_images($cfg->{collection_dir});
+    my $count = @coll;
+    print "\ncollection: $count image(s) in "
+        . ($cfg->{collection_dir} // '?')
+        . " (cap $cfg->{max_collection})\n";
+
+    my $log = cron_log_file();
+    my @cron = crontab_lines();
+    my $has = grep { m{\Q$CRON_MARKER\E} } @cron;
+    my $daemon = `systemctl is-active cron 2>/dev/null`;
+    chomp $daemon;
+    print "\ncron: " . ($has ? 'managed entries present' : 'no managed entries')
+        . "  (cron daemon: " . (length $daemon ? $daemon : 'unknown') . ")\n";
+    if ($has && -f $log) {
+        my @lines;
+        if (open my $fh, '<', $log) {
+            @lines = <$fh>;
+            close $fh;
+            @lines = @lines[-3 .. -1] if @lines > 3;
+        }
+        print "last log:\n";
+        print "  $_" for map { s/\s+$//r } @lines;
+    }
+    print "\n";
+}
+
+# ---------------------------------------------------------------------------
+# main
+# ---------------------------------------------------------------------------
+
+sub uuid4 {
+    open my $fh, '<:raw', '/dev/urandom'
+        or die "wallpaper: /dev/urandom: $!\n";
+    my $b;
+    read $fh, $b, 16 or die "wallpaper: /dev/urandom: $!\n";
+    close $fh;
+    my @h = unpack 'C16', $b;
+    $h[6] = ($h[6] & 0x0f) | 0x40;
+    $h[8] = ($h[8] & 0x3f) | 0x80;
+    my $s = join '', map { sprintf '%02x', $_ } @h;
+    return substr($s, 0, 8) . '-' . substr($s, 8, 4) . '-' . substr($s, 12, 4)
+        . '-' . substr($s, 16, 4) . '-' . substr($s, 20, 12);
+}
+
+my $cmd = shift @ARGV;
+$cmd = 'show' unless defined $cmd;
+
+eval {
+    if ($cmd eq 'show') {
+        cmd_show();
+    }
+    elsif ($cmd eq 'set') {
+        my $caption;
+        my @args = @ARGV;
+        GetOptionsFromArray(\@args, 'caption=s' => \$caption)
+            or die_usage(undef);
+        my $src = shift @args;
+        die_usage("set needs a file or picture URL") unless defined $src;
+        die_usage("unexpected arguments: @args") if @args;
+        cmd_set($src, $caption);
+    }
+    elsif ($cmd eq 'unpin') {
+        cmd_unpin();
+    }
+    elsif ($cmd eq 'fetch') {
+        cmd_fetch();
+    }
+    elsif ($cmd eq 'next') {
+        my $force = 0;
+        GetOptionsFromArray(\@ARGV, 'force' => \$force)
+            or die_usage(undef);
+        die_usage("unexpected arguments: @ARGV") if @ARGV;
+        cmd_next($force);
+    }
+    elsif ($cmd eq 'slot') {
+        my $action = shift @ARGV;
+        my $arg = join ' ', @ARGV;
+        if (defined $action && $action =~ m{^[0-9a-fA-F-]{36}$}) {
+            cmd_slot($action, $arg);
+        }
+        elsif (defined $action) {
+            die_usage("slot: unknown action $action (new NAME | GUID)")
+                unless defined $arg && length $arg;
+            cmd_slot($action, $arg);
+        }
+        else {
+            cmd_slot(undef, undef);
+        }
+    }
+    elsif ($cmd eq 'cron') {
+        my $action = shift @ARGV;
+        die_usage("cron: unknown action (install | remove | status)")
+            if defined $action && $action !~ m{^(install|remove|status)$};
+        cmd_cron($action);
+    }
+    elsif ($cmd eq 'status') {
+        cmd_status();
+    }
+    elsif ($cmd eq 'version') {
+        print "spotlight-wallpaper " . VERSION . "\n";
+    }
+    elsif ($cmd eq 'help' || $cmd eq '--help' || $cmd eq '-h') {
+        print usage();
+    }
+    else {
+        die_usage("unknown command: $cmd\n");
+    }
+};
+if ($@) {
+    my $err = $@;
+    chomp $err;
+    print STDERR "wallpaper: $err\n";
+    exit ($err =~ m{^wallpaper: usage|needs|unknown} ? 2 : 1);
+}
+exit 0;
