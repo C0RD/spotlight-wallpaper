@@ -114,5 +114,9 @@ artifacts at the repo root).
 - The caption `.txt` sidecar next to the slot is written by the tool (for
   `wallpaper`'s caption display and for Explorer); new Teams keeps the
   background *name* in its own local state and does not read the sidecar.
+- Bash completion is installed at
+  `/usr/share/bash-completion/completions/wallpaper` (needs
+  `bash-completion`): subcommands, the `slot`/`cron`/`timer` sub-actions and
+  the `set`/`next` options.
 - This is a local maintenance package: provided without any guarantees
   or support (MIT).

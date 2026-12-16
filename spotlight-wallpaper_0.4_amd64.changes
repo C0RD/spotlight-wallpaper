@@ -1,0 +1,35 @@
+Format: 1.8
+Date: Wed, 16 Dec 2026 14:15:00 +0100
+Source: spotlight-wallpaper
+Binary: spotlight-wallpaper
+Architecture: source all
+Version: 0.4
+Distribution: unstable
+Urgency: medium
+Maintainer: Cord Beermann <cord@Wunder-Nett.org>
+Changed-By: Cord Beermann <cord@Wunder-Nett.org>
+Description:
+ spotlight-wallpaper - keep an MS Teams video-call background up to date
+Changes:
+ spotlight-wallpaper (0.4) unstable; urgency=medium
+ .
+   * New: bash completion for the "wallpaper" command (subcommands,
+     slot/cron/timer sub-actions, "set --caption" and "next --force"),
+     installed at /usr/share/bash-completion/completions/wallpaper; the
+     package now Suggests bash-completion (the file is inert without it).
+   * Man page (FILES) and README (Notes) document the completion.
+Checksums-Sha1:
+ 3c7a6993fcd222194a71fce166001832420f37a8 659 spotlight-wallpaper_0.4.dsc
+ 0553d3ce15844cfdf9af07c2880f44387f85d9fe 17620 spotlight-wallpaper_0.4.tar.xz
+ 2a6f40f464ed16a68559d375a0041466619013fe 21280 spotlight-wallpaper_0.4_all.deb
+ 053bae21d40d53d8a086422a93772b6ad16a4c4a 4803 spotlight-wallpaper_0.4_amd64.buildinfo
+Checksums-Sha256:
+ 2e125e26bc45288ff029bb7356b566693fe86a0fe896ece3a23c496c5dff40b4 659 spotlight-wallpaper_0.4.dsc
+ e05411da64f0ee96d478972cabf2585a3d7cd4c9140bd9f58ac17448db667599 17620 spotlight-wallpaper_0.4.tar.xz
+ 44b7a8b5ed85c98b6040110b77bb97a670a42c0a98088be48f9b499269ab93fa 21280 spotlight-wallpaper_0.4_all.deb
+ ccad845a210a00572b4eaeeada5a032b96395e03466597596854392944f486f0 4803 spotlight-wallpaper_0.4_amd64.buildinfo
+Files:
+ 43f8a564f63baaadba9796bf802d92f9 659 utils optional spotlight-wallpaper_0.4.dsc
+ 8e0df3f4605128fbb0bd6f190d562f70 17620 utils optional spotlight-wallpaper_0.4.tar.xz
+ 9a371ce4df4a18ca06c0f6065432d0ee 21280 utils optional spotlight-wallpaper_0.4_all.deb
+ 1b917943b6ef3f7fe68a1fe7efeb9815 4803 utils optional spotlight-wallpaper_0.4_amd64.buildinfo

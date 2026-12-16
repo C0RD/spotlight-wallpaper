@@ -1,0 +1,8 @@
+#!/usr/bin/make -f
+
+# spotlight-wallpaper is a self-contained Perl script (core modules plus
+# LWP / XML::Simple / HTML::TreeBuilder); there is nothing to build or
+# test. Files are installed via the .install and .manpages stanzas.
+
+%:
+	dh $@ --buildsystem=none

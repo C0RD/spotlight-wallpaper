@@ -1,0 +1,39 @@
+# Bash completion for the wallpaper command (spotlight-wallpaper).
+#
+# Completes the subcommand, the slot/cron/timer sub-actions and the
+# set/next options.
+_wallpaper() {
+    local cur cmd
+    cur="${COMP_WORDS[COMP_CWORD]}"
+    cmd="${COMP_WORDS[1]:-}"
+
+    if [ "$COMP_CWORD" -eq 1 ]; then
+        # first argument: the subcommand
+        COMPREPLY=( $(compgen -W "set unpin fetch next status slot cron \
+timer version help" -- "$cur") )
+        return 0
+    fi
+
+    case "$cmd" in
+    set)
+        if [ "$COMP_CWORD" -eq 2 ]; then
+            COMPREPLY=( $(compgen -W "--caption" -- "$cur") )
+        fi
+        ;;
+    next)
+        if [ "$COMP_CWORD" -eq 2 ]; then
+            COMPREPLY=( $(compgen -W "--force" -- "$cur") )
+        fi
+        ;;
+    slot|cron|timer)
+        # second argument: the sub-action (NAME/GUID are free text)
+        local actions="install remove status"
+        [ "$cmd" = slot ] && actions="new"
+        if [ "$COMP_CWORD" -eq 2 ]; then
+            COMPREPLY=( $(compgen -W "$actions" -- "$cur") )
+        fi
+        ;;
+    esac
+    return 0
+}
+complete -F _wallpaper wallpaper
